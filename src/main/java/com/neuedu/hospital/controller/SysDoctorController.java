@@ -8,22 +8,52 @@ import com.neuedu.hospital.vo.DoctorVO;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
+/**
+ * 医生管理接口。
+ *
+ * <p>Controller 负责协议层：接收 HTTP 参数、触发校验、调用 Service、包装 Result，
+ * 业务规则（科室/职称是否存在、数据组装）都放在 Service 里。</p>
+ */
 @RestController
 @RequestMapping("/api/doctor")
 public class SysDoctorController {
-    private SysDoctorService sysDoctorService;
-    public  SysDoctorController (SysDoctorService sysDoctorService){
-        this.sysDoctorService= sysDoctorService;
+
+    private final SysDoctorService sysDoctorService;
+
+    /**
+     * 构造器注入：final 字段 + 构造器参数，依赖不可变，也方便写单元测试。
+     */
+    public SysDoctorController(SysDoctorService sysDoctorService) {
+        this.sysDoctorService = sysDoctorService;
     }
+
+    /**
+     * 分页查询医生。
+     *
+     * @param pageNo     页码，为空或小于 1 时按 1 处理
+     * @param pageSize   每页条数，为空、越界时按 10 处理
+     * @param deptId     科室过滤，可空
+     * @param doctorName 姓名模糊查询，可空
+     * @return 分页结果
+     */
     @GetMapping("/page")
-    public Result<Page<DoctorVO>> page(Integer pageNo,Integer pageSize,Long deptId,String doctorName){
+    public Result<Page<DoctorVO>> page(Integer pageNo, Integer pageSize, Long deptId, String doctorName) {
+        // 在入口统一兜底分页参数，避免 Service 里出现 null 或负数
         int no = (pageNo == null || pageNo < 1) ? 1 : pageNo;
         int size = (pageSize == null || pageSize < 1 || pageSize > 100) ? 10 : pageSize;
-        return Result.success(sysDoctorService.pageDoctor(no,size,deptId,doctorName));
+        return Result.success(sysDoctorService.pageDoctor(no, size, deptId, doctorName));
     }
+
+    /**
+     * 新增医生。
+     *
+     * @param form 医生表单，@Valid 触发 DoctorForm 上的非空、长度等校验
+     * @return 成功时 data 为 null
+     */
     @PostMapping
-    public Result<Void> add(@Valid @RequestBody DoctorForm form){
+    public Result<Void> add(@Valid @RequestBody DoctorForm form) {
         sysDoctorService.createDoctor(form);
         return Result.success();
     }
+
 }
