@@ -2,10 +2,10 @@ package com.neuedu.hospital.controller;
 
 import com.mybatisflex.core.paginate.Page;
 import com.neuedu.hospital.common.Result;
-import com.neuedu.hospital.entity.SysSlot;
 import com.neuedu.hospital.service.SysScheduleService;
 import com.neuedu.hospital.vo.ScheduleForm;
 import com.neuedu.hospital.vo.ScheduleVO;
+import com.neuedu.hospital.vo.SlotVO;
 import jakarta.validation.Valid;
 import lombok.Data;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -67,7 +67,7 @@ public class SysScheduleController {
      * @return 号源列表
      */
     @GetMapping("/{id}/slots")
-    public Result<List<SysSlot>> slots(@PathVariable Long id) {
+    public Result<List<SlotVO>> slots(@PathVariable Long id) {
         return Result.success(sysScheduleService.listSlots(id));
     }
 

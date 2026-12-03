@@ -3,9 +3,9 @@ package com.neuedu.hospital.service;
 import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.service.IService;
 import com.neuedu.hospital.entity.SysSchedule;
-import com.neuedu.hospital.entity.SysSlot;
 import com.neuedu.hospital.vo.ScheduleForm;
 import com.neuedu.hospital.vo.ScheduleVO;
+import com.neuedu.hospital.vo.SlotVO;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -39,10 +39,10 @@ public interface SysScheduleService extends IService<SysSchedule> {
     /**
      * 查询某个排班下的全部号源。
      *
-     * @param scheduled 排班 id
-     * @return 号源列表，按号序展示
+     * @param scheduleId 排班 id
+     * @return 号源列表，按号序升序；只包含 id、seqNo、status 三个对外字段
      */
-    List<SysSlot> listSlots(Long scheduled);
+    List<SlotVO> listSlots(Long scheduleId);
 
     /**
      * 停诊：把排班状态置为 0。

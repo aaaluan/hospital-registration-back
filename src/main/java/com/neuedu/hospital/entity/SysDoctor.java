@@ -47,7 +47,7 @@ public class SysDoctor {
     /** 是否启用：true=可接诊，false=停用 */
     private Boolean enabled;
 
-    // 表中为 timestamptz，必须用 OffsetDateTime 接收
+    // // 表中为 timestamp without time zone，用 LocalDateTime 接收
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 

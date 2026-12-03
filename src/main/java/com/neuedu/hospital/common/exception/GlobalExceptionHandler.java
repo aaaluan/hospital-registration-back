@@ -5,14 +5,20 @@ import com.neuedu.hospital.common.ResultCode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
- * 全局异常处理器
+ * 全局异常处理器。
+ *
+ * <p>分两类：可预期的客户端错误返回 400，业务规则拒绝返回 1000，
+ * 真正没预料到的异常才返回 500，这样前端能区分“我传错了”和“服务端坏了”。</p>
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -30,7 +36,7 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * 参数校验失败：属于请求参数错误，返回第一条校验提示
+     * 参数校验失败：@Valid + @NotBlank/@NotNull 拦下的请求
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     @ResponseStatus(HttpStatus.OK)
@@ -40,6 +46,37 @@ public class GlobalExceptionHandler {
                 .map(FieldError::getDefaultMessage)
                 .orElse(ResultCode.BAD_REQUEST.getMessage());
         return Result.error(ResultCode.BAD_REQUEST, message);
+    }
+
+    /**
+     * 参数类型转换失败：例如 ?deptId=abc（要 Long 给了字符串）。
+     * 这是客户端传参问题，不是服务端故障，必须返回 400。
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public Result<Void> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        log.warn("参数类型错误: {}={}", e.getName(), e.getValue());
+        return Result.error(ResultCode.BAD_REQUEST, "参数 " + e.getName() + " 格式不正确");
+    }
+
+    /**
+     * 请求体缺失或 JSON 格式错误：例如日期写成 2026/12/09、少了必填字段。
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public Result<Void> handleNotReadable(HttpMessageNotReadableException e) {
+        log.warn("请求体解析失败: {}", e.getMessage());
+        return Result.error(ResultCode.BAD_REQUEST, "请求参数格式不正确");
+    }
+
+    /**
+     * 必填的 query 参数没传：例如 GET /page 少了某个必填项。
+     */
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public Result<Void> handleMissingParam(MissingServletRequestParameterException e) {
+        log.warn("缺少必填参数: {}", e.getParameterName());
+        return Result.error(ResultCode.BAD_REQUEST, "缺少必填参数 " + e.getParameterName());
     }
 
     /**

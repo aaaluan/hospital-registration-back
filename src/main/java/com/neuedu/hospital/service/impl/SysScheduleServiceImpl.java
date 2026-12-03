@@ -15,6 +15,8 @@ import com.neuedu.hospital.service.SysScheduleService;
 import com.neuedu.hospital.service.SysSlotService;
 import com.neuedu.hospital.vo.ScheduleForm;
 import com.neuedu.hospital.vo.ScheduleVO;
+import com.neuedu.hospital.vo.SlotVO;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -90,7 +92,14 @@ public class SysScheduleServiceImpl extends ServiceImpl<SysScheduleMapper, SysSc
         // 1 = 正常出诊
         schedule.setStatus(1);
         // save 之后 MyBatis-Flex 会把数据库生成的自增主键回填到 schedule.id
-        save(schedule);
+        // 并发兜底：两个请求可能同时通过上面的 count 检查（check-then-act 竞态），
+        // 最终由数据库的部分唯一索引 uk_schedule 拦住第二个。
+        // 这里把 DuplicateKeyException 转成业务异常，否则用户会看到 500。
+        try {
+            save(schedule);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException("该医生当天该时段已排班");
+        }
 
         // 生成号源：total=30 就生成 seq_no 1~30 共 30 条记录
         List<SysSlot> slots = new ArrayList<>();
@@ -175,18 +184,26 @@ public class SysScheduleServiceImpl extends ServiceImpl<SysScheduleMapper, SysSc
      * 查询某个排班下的所有号源。
      *
      * @param scheduleId 排班 id
-     * @return 号源列表
+     * @return 号源列表（SlotVO），按号序升序
      */
     @Override
-    public List<SysSlot> listSlots(Long scheduleId) {
+    public List<SlotVO> listSlots(Long scheduleId) {
         // 先确认排班存在，否则“排班不存在”和“排班存在但没有号源”会返回同样的空列表，难以排查
         if (getById(scheduleId) == null) {
             throw new BusinessException("排班不存在");
         }
         // 按号序升序返回，保证前端看到的号是从 1 开始连续排列的
-        return slotService.list(QueryWrapper.create()
+        List<SysSlot> slots = slotService.list(QueryWrapper.create()
                 .eq("schedule_id", scheduleId)
                 .orderBy("seq_no", true));
+        // 实体转 VO：只把前端需要的字段交出去，不暴露 createTime/updateTime/lockExpire
+        return slots.stream().map(s -> {
+            SlotVO vo = new SlotVO();
+            vo.setId(s.getId());
+            vo.setSeqNo(s.getSeqNo());
+            vo.setStatus(s.getStatus());
+            return vo;
+        }).toList();
     }
 
     /**
@@ -203,6 +220,15 @@ public class SysScheduleServiceImpl extends ServiceImpl<SysScheduleMapper, SysSc
         SysSchedule schedule = getById(scheduleId);
         if (schedule == null) {
             throw new BusinessException("排班不存在");
+        }
+        // 停诊前先看有没有号已经被占用（status=1）。
+        // 已经挂出去的号不能让排班直接作废，否则患者无法就诊也无法退号，
+        // 这类校验必须放在写库之前，避免“先改了状态再判断”的脏数据。
+        long occupied = slotService.count(QueryWrapper.create()
+                .eq("schedule_id", scheduleId)
+                .eq("status", 1));
+        if (occupied > 0) {
+            throw new BusinessException("该排班已有患者挂号，不能停诊");
         }
         schedule.setStatus(0);
         // 按主键更新，只会改 status 等非 null 字段

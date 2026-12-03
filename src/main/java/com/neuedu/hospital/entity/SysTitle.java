@@ -7,7 +7,7 @@ import com.mybatisflex.annotation.Table;
 import lombok.Data;
 
 import java.math.BigDecimal;
-import java.time.OffsetDateTime;
+import java.time.LocalDateTime;
 
 /**
  * 职称表 sys_title
@@ -29,9 +29,9 @@ public class SysTitle {
     private BigDecimal regFee;
 
     /** 表中为 timestamptz，必须用 OffsetDateTime 接收 */
-    private OffsetDateTime createTime;
+    private LocalDateTime createTime;
 
-    private OffsetDateTime updateTime;
+    private  LocalDateTime updateTime;
 
     @Column(isLogicDelete = true)
     private Integer deleted;

@@ -8,6 +8,7 @@ import com.neuedu.hospital.entity.SysDept;
 import com.neuedu.hospital.mapper.SysDeptMapper;
 import com.neuedu.hospital.service.SysDeptService;
 import com.neuedu.hospital.vo.DeptForm;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -46,7 +47,7 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDept> impl
      * 新增科室。
      *
      * <p>事务边界：先做编码查重再插入，两步放在同一事务里；
-     * 注意查重只是给用户友好提示，真正的并发防护需要数据库唯一索引（详见审查清单）。</p>
+     * 注意查重只是给用户友好提示，真正的并发防护由数据库部分唯一索引 uk_dept_code 兜底。</p>
      *
      * @param form 科室表单
      */
@@ -70,7 +71,14 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDept> impl
         // 库里虽有 default now()，显式赋值让“业务时间”由应用决定，换库也不受影响
         dept.setCreateTime(LocalDateTime.now());
         dept.setUpdateTime(LocalDateTime.now());
-        save(dept);
+        // 并发时两个请求可能都通过了上面的 count 检查，
+        // 后到的那个会被数据库唯一索引拦下并抛 DuplicateKeyException，
+        // 这里翻译成业务提示，避免前端看到 500
+        try {
+            save(dept);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException("科室编码已存在");
+        }
     }
 
 }
