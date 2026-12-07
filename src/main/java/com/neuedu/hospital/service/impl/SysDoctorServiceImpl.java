@@ -8,6 +8,8 @@ import com.neuedu.hospital.entity.SysDept;
 import com.neuedu.hospital.entity.SysDoctor;
 import com.neuedu.hospital.entity.SysTitle;
 import com.neuedu.hospital.mapper.SysDoctorMapper;
+import com.neuedu.hospital.mapper.SysRegistrationMapper;
+import com.neuedu.hospital.mapper.SysScheduleMapper;
 import com.neuedu.hospital.service.SysDeptService;
 import com.neuedu.hospital.service.SysDoctorService;
 import com.neuedu.hospital.service.SysTitleService;
@@ -16,6 +18,7 @@ import com.neuedu.hospital.vo.DoctorVO;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -33,12 +36,24 @@ public class SysDoctorServiceImpl extends ServiceImpl<SysDoctorMapper, SysDoctor
     private final SysTitleService titleService;
 
     /**
-     * 构造器注入：deptService、titleService 都是 Spring 管理的 Bean，
-     * 用 final 保证注入后不会被意外替换。
+     * 删除前检查引用用的 Mapper。
+     * 不注入 SysScheduleService / SysRegistrationService，因为这两个 Service
+     * 都依赖 SysDoctorService，反向注入会形成循环依赖。
      */
-    public SysDoctorServiceImpl(SysDeptService deptService, SysTitleService titleService) {
+    private final SysScheduleMapper scheduleMapper;
+    private final SysRegistrationMapper registrationMapper;
+
+    /**
+     * 构造器注入：final 字段 + 构造器参数，依赖不可变，也方便写单元测试。
+     */
+    public SysDoctorServiceImpl(SysDeptService deptService,
+                                SysTitleService titleService,
+                                SysScheduleMapper scheduleMapper,
+                                SysRegistrationMapper registrationMapper) {
         this.deptService = deptService;
         this.titleService = titleService;
+        this.scheduleMapper = scheduleMapper;
+        this.registrationMapper = registrationMapper;
     }
 
     /**
@@ -128,6 +143,86 @@ public class SysDoctorServiceImpl extends ServiceImpl<SysDoctorMapper, SysDoctor
         // 新医生默认启用，可接诊
         doctor.setEnabled(true);
         save(doctor);
+    }
+
+    /**
+     * 修改医生。
+     *
+     * <p>整体更新语义：前端提交的是完整的医生信息，没传的字段按 null 覆盖。
+     * 如果以后要做“只改一个字段”的局部更新，应该另开 PATCH 接口，
+     * 不要在这里用 if (xxx != null) 猜前端意图。</p>
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateDoctor(Long id,DoctorForm form){
+        SysDoctor doctor = getById(id);
+        // 逻辑删除后 getById 返回 null
+        if(doctor == null){
+            throw new BusinessException("医生不存在");
+        }
+        // 科室/职称可能在这期间被删除，改之前重新校验一次
+        if(deptService.getById(form.getDeptId()) == null){
+            throw new BusinessException("科室不存在");
+        }
+
+        if (titleService.getById(form.getTitleId()) == null){
+            throw new BusinessException("职称不存在");
+        }
+        doctor.setDeptId(form.getDeptId());
+        doctor.setTitleId(form.getTitleId());
+        doctor.setDoctorName(form.getDoctorName());
+        doctor.setGender(form.getGender());
+        doctor.setSpecialty(form.getSpecialty());
+        doctor.setIntro(form.getIntro());
+        // enabled 不在这里改，避免“编辑资料”顺手把医生停用了
+        doctor.setUpdateTime(LocalDateTime.now());
+        updateById(doctor);
+    }
+
+    /**
+     * 逻辑删除医生。
+     *
+     * <p>数据库没有外键，删之前要自己查引用：
+     * 1）有排班 -> 删了排班列表会出现“医生为空”的排班；
+     * 2）有挂号流水 -> 删了历史挂号单的医生名就查不到了。
+     * 挂号单是流水，不区分状态，只要挂过号就算引用。</p>
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteDoctor(Long id) {
+        if (getById(id) == null) {
+            throw new BusinessException("医生不存在");
+        }
+        // SysSchedule 有逻辑删除，这里统计的天然只含未删除排班
+        long schedules = scheduleMapper.selectCountByQuery(
+                QueryWrapper.create().eq("doctor_id", id)
+        );
+        if (schedules > 0) {
+            throw new BusinessException("该医生还有排班记录,不能删除");
+        }
+        // SysRegistration 是流水表，没有 deleted 字段，全部记录都算引用
+        long registrations = registrationMapper.selectCountByQuery(
+                QueryWrapper.create().eq("doctor_id", id)
+        );
+        if (registrations > 0) {
+            throw new BusinessException("该医生还有挂号记录,不能删除");
+        }
+        // 逻辑删除：UPDATE sys_doctor SET deleted = 1 WHERE id = ?
+        removeById(id);
+    }
+    /**
+     * 启停医生
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void changeEnabled(Long id,Boolean enabled){
+        SysDoctor doctor=getById(id);
+        if (doctor==null){
+            throw new BusinessException("医生不存在");
+        }
+        doctor.setEnabled(enabled);
+        doctor.setUpdateTime(LocalDateTime.now());
+        updateById(doctor);
     }
 
 }

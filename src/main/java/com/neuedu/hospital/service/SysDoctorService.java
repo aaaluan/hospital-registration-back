@@ -32,4 +32,21 @@ public interface SysDoctorService extends IService<SysDoctor> {
      */
     void createDoctor(DoctorForm form);
 
+    /**
+     * 修改医生信息（不含启停）
+     *
+     */
+    void updateDoctor(Long id,DoctorForm form );
+
+    /**
+     * 逻辑删除医生，有排班或挂号记录时拒绝
+     */
+
+    void deleteDoctor(Long id);
+
+    /**
+     * 启用/停用医生
+     */
+    void changeEnabled(Long id,Boolean enabled);
+
 }

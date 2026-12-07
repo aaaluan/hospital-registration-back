@@ -55,5 +55,31 @@ public class SysDoctorController {
         sysDoctorService.createDoctor(form);
         return Result.success();
     }
+    /**
+     * 修改医生
+     */
+    @PutMapping("/{id}")
+    public Result<Void> update(@PathVariable Long id,@Valid @RequestBody DoctorForm form){
+        sysDoctorService.updateDoctor(id,form);
+        return Result.success();
+    }
 
+    /**
+     * 逻辑删除医生
+     */
+    @DeleteMapping("/{id}")
+    public Result<Void> delete(@PathVariable Long id){
+        sysDoctorService.deleteDoctor(id);
+        return Result.success();
+    }
+
+    /**
+     * 启用/停用医生
+     */
+
+    @PutMapping("/{id}/enabled")
+    public Result<Void> changeEnabled(@PathVariable Long id,@RequestParam Boolean enabled){
+        sysDoctorService.changeEnabled(id,enabled);
+        return Result.success();
+    }
 }
