@@ -48,7 +48,9 @@ public class SysScheduleServiceImpl extends ServiceImpl<SysScheduleMapper, SysSc
      * 构造器注入：三个依赖都是 Spring 管理的 Bean。
      * 用构造器注入而不是 @Autowired 字段注入，好处是依赖不可变（final）、便于单元测试。
      */
-    public SysScheduleServiceImpl(SysDoctorService doctorService, SysDeptService deptService, SysSlotService slotService) {
+    public SysScheduleServiceImpl(SysDoctorService doctorService,
+                                  SysDeptService deptService,
+                                  SysSlotService slotService) {
         this.doctorService = doctorService;
         this.deptService = deptService;
         this.slotService = slotService;
@@ -221,15 +223,21 @@ public class SysScheduleServiceImpl extends ServiceImpl<SysScheduleMapper, SysSc
         if (schedule == null) {
             throw new BusinessException("排班不存在");
         }
-        // 停诊前先看有没有号已经被占用（status=1）。
+        // 停诊前先看有没有号已经被占用（status=1 或 2）。
         // 已经挂出去的号不能让排班直接作废，否则患者无法就诊也无法退号，
         // 这类校验必须放在写库之前，避免“先改了状态再判断”的脏数据。
+        // 号源状态：1 = 锁定中（待确认），2 = 已挂号。
+        // 两种都说明号已被人占住：停诊后前者无法确认、后者无法就诊/退号，
+        // 所以必须一起拦，不能只拦 status=1。
+
         long occupied = slotService.count(QueryWrapper.create()
-                .eq("schedule_id", scheduleId)
-                .eq("status", 1));
-        if (occupied > 0) {
-            throw new BusinessException("该排班已有患者挂号，不能停诊");
+                .eq("schedule_id",scheduleId)
+                .in("status",1,2)
+        );
+        if (occupied>0){
+            throw new BusinessException("该排班已有患者挂号或号源被锁定，不能停诊");
         }
+
         schedule.setStatus(0);
         // 按主键更新，只会改 status 等非 null 字段
         updateById(schedule);

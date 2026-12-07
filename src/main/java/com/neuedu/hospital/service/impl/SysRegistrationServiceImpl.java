@@ -105,8 +105,16 @@ public class SysRegistrationServiceImpl extends ServiceImpl<SysRegistrationMappe
         if (schedule.getWorkDate().isBefore(LocalDate.now())) {
             throw new BusinessException("不能挂已经过去的号");
         }
+        // 3. 医生必须存在且处于启用状态。
+        //    医生停用后，历史排班仍然在，只校验排班状态的话，
+        //    停用的医生还能继续被挂号。这里在锁号入口统一拦住。
 
-        // 3. 找该排班下号序最小的可挂号源
+        SysDoctor doctor = doctorService.getById(schedule.getDoctorId());
+        if (doctor==null||!Boolean.TRUE.equals(doctor.getEnabled())){
+            throw new BusinessException("该医生已停用，无法挂号");
+        }
+
+        // 4. 找该排班下号序最小的可挂号源
         SysSlot candidate = slotService.getOne(QueryWrapper.create()
                 .eq("schedule_id", schedule.getId())
                 .eq("status", SLOT_AVAILABLE)
@@ -115,7 +123,7 @@ public class SysRegistrationServiceImpl extends ServiceImpl<SysRegistrationMappe
             throw new BusinessException("该时段号源已挂完");
         }
 
-        // 4. 关键一步：条件更新抢号。
+        // 5. 关键一步：条件更新抢号。
         //    "where id = ? and status = 0" 保证只有“此刻仍然是可挂”才算成功；
         //    返回 0 行说明刚被别的请求抢走，直接让用户重试，不做重试循环（避免雪崩）。
         LocalDateTime expireAt = LocalDateTime.now().plusMinutes(LOCK_MINUTES);
@@ -126,7 +134,7 @@ public class SysRegistrationServiceImpl extends ServiceImpl<SysRegistrationMappe
             throw new BusinessException("该号刚被他人抢走，请重新挂号");
         }
 
-        // 5. 扣剩余号数。条件 "remain > 0" 是第二道保险：
+        // 6. 扣剩余号数。条件 "remain > 0" 是第二道保险：
         //    即使号源状态和 remain 因为历史数据不一致，也不会把 remain 扣成负数。
         int remainUpdated = Db.updateBySql(
                 "update sys_schedule set remain = remain - 1 where id = ? and remain > 0",
@@ -135,19 +143,18 @@ public class SysRegistrationServiceImpl extends ServiceImpl<SysRegistrationMappe
             throw new BusinessException("该时段号源已挂完");
         }
 
-        // 6. 患者：按身份证查，没有就建档
+        // 7. 患者：按身份证查，没有就建档
         SysPatient patient = patientService.findOrCreate(form.getPatientName(), form.getIdCard(), form.getPhone());
 
-        // 7. 挂号费取“医生 -> 职称 -> regFee”，并在下单时快照进挂号单
-        SysDoctor doctor = doctorService.getById(schedule.getDoctorId());
-        SysTitle title = doctor == null ? null : titleService.getById(doctor.getTitleId());
+        // 8. 挂号费取“医生 -> 职称 -> regFee”，并在下单时快照进挂号单
+        SysTitle title = titleService.getById(doctor.getTitleId());
 
         SysRegistration registration = new SysRegistration();
         registration.setPatientId(patient.getId());
         registration.setScheduleId(schedule.getId());
         registration.setSlotId(candidate.getId());
         registration.setDoctorId(schedule.getDoctorId());
-        registration.setDeptId(doctor == null ? null : doctor.getDeptId());
+        registration.setDeptId(doctor.getDeptId());
         registration.setRegFee(title == null ? null : title.getRegFee());
         registration.setStatus(REG_LOCKED);
         registration.setCreateTime(LocalDateTime.now());
