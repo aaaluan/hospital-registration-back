@@ -3,12 +3,17 @@ package com.neuedu.hospital.service.impl;
 import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.mybatisflex.spring.service.impl.ServiceImpl;
+import com.neuedu.hospital.common.exception.BusinessException;
 import com.neuedu.hospital.entity.SysTitle;
+import com.neuedu.hospital.mapper.SysDoctorMapper;
 import com.neuedu.hospital.mapper.SysTitleMapper;
 import com.neuedu.hospital.service.SysTitleService;
+import com.neuedu.hospital.vo.TitleForm;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -18,6 +23,10 @@ import java.util.List;
  */
 @Service
 public class SysTitleServiceImpl extends ServiceImpl<SysTitleMapper, SysTitle> implements SysTitleService {
+    private final SysDoctorMapper doctorMapper;
+    public SysTitleServiceImpl (SysDoctorMapper doctorMapper){
+        this.doctorMapper = doctorMapper;
+    }
 
     /**
      * 查询职称列表（不分页）。
@@ -42,6 +51,71 @@ public class SysTitleServiceImpl extends ServiceImpl<SysTitleMapper, SysTitle> i
     public Page<SysTitle> pageTitle(int pageNo, int pageSize, String titleName) {
         return page(Page.of(pageNo, pageSize), buildWrapper(titleName));
     }
+    /**
+     * 新增职称:名称查重后插入
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void createTitle(TitleForm form ){
+        ensureNameUnique(form.getTitleName(),null);
+
+        SysTitle title =new SysTitle();
+        title.setTitleName(form.getTitleName());
+        title.setTitleLevel(form.getTitleLevel());
+        title.setRegFee(form.getRegFee());
+        title.setCreateTime(LocalDateTime.now());
+        title.setUpdateTime(LocalDateTime.now());
+        save(title);
+    }
+
+    /**
+     * 修改职称
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateTitle(Long id,TitleForm form ){
+        SysTitle title = getById(id);
+        if (title == null){
+            throw new BusinessException("职称不存在");
+        }
+        ensureNameUnique(form.getTitleName(),id);
+        title.setTitleName(form.getTitleName());
+        title.setTitleLevel(form.getTitleLevel());
+        title.setRegFee(form.getRegFee());
+        title.setUpdateTime(LocalDateTime.now());
+        updateById(title);
+    }
+
+    /**
+     * 逻辑删除职称
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void  deleteTitle(Long id){
+        if (getById(id)==null){
+            throw new BusinessException("职称不存在");
+        }
+
+        long doctors = doctorMapper.selectCountByQuery(
+                QueryWrapper.create().eq("title_id",id)
+        );
+        if (doctors>0){
+            throw new BusinessException("该职称下还有医生,不能删除");
+        }
+        removeById(id);
+    }
+    /**
+     * 职称名称查重
+     */
+    private void ensureNameUnique(String titleName,Long excludeId){
+        long sameName = count(QueryWrapper.create()
+                .eq("title_name",titleName)
+                .ne("id",excludeId,excludeId !=null)
+        );
+        if (sameName>0){
+            throw new BusinessException("职称名称已存在");
+        }
+    }
 
     /**
      * 列表和分页共用同一套查询条件，避免两处 SQL 条件不一致。
@@ -55,5 +129,7 @@ public class SysTitleServiceImpl extends ServiceImpl<SysTitleMapper, SysTitle> i
                 .orderBy("title_level", true)
                 .orderBy("id", true);
     }
+
+
 
 }

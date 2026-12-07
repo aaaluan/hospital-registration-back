@@ -20,4 +20,22 @@ public interface SysDeptService extends IService<SysDept> {
      */
     void createDept(DeptForm form);
 
+    /**
+     * 修改科室
+     */
+
+    void updateDept(Long id,DeptForm form );
+
+    /**
+     * 逻辑删除科室
+     * 如果该科室下还有未删除的医生，不允许删除该科室
+     */
+    void deleteDept(Long id);
+
+    /**
+     * 启用停用科室
+     */
+void changeEnabled(Long id,Boolean enabled);
+
+
 }

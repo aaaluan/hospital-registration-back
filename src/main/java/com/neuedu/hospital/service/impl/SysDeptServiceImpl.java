@@ -6,6 +6,7 @@ import com.mybatisflex.spring.service.impl.ServiceImpl;
 import com.neuedu.hospital.common.exception.BusinessException;
 import com.neuedu.hospital.entity.SysDept;
 import com.neuedu.hospital.mapper.SysDeptMapper;
+import com.neuedu.hospital.mapper.SysDoctorMapper;
 import com.neuedu.hospital.service.SysDeptService;
 import com.neuedu.hospital.vo.DeptForm;
 import org.springframework.dao.DuplicateKeyException;
@@ -22,6 +23,10 @@ import java.time.LocalDateTime;
  */
 @Service
 public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDept> implements SysDeptService {
+    private  final SysDoctorMapper doctorMapper;
+    public SysDeptServiceImpl(SysDoctorMapper doctorMapper){
+        this.doctorMapper= doctorMapper;
+    }
 
     /**
      * 分页查询科室。
@@ -80,5 +85,72 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDept> impl
             throw new BusinessException("科室编码已存在");
         }
     }
+    /**
+     * 修改科室
+     * 流程：查存在-》编码查重（排除自己）-》覆盖允许修改的字段-》写库
+     * 编码查重只是友好提示，最终由uk_dept_code唯一索引兜底
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateDept(Long id,DeptForm form ){
+        SysDept dept =getById(id);
+        if(dept == null){
+            throw new BusinessException("科室不存在");
+        }
+        // 方法名是小写 count；查重时排除自己，否则“只改名称不改编码”会被误判重复
+        long sameCode = count(QueryWrapper.create()
+                .eq("dept_code", form.getDeptCode())
+                .ne("id", id)
+        );
+        if(sameCode >0){
+            throw new BusinessException("科室编码已存在");
+        }
+        dept.setDeptName(form.getDeptName());
+        dept.setDeptCode(form.getDeptCode());
+        if (form.getLocation()!=null){
+            dept.setLocation(form.getLocation());
+        }
+        if(form.getSortNo()!=null){
+            dept.setSortNo(form.getSortNo());
+        }
+        dept.setUpdateTime(LocalDateTime.now());
+        try{
+            updateById(dept);
+        }catch (DuplicateKeyException e){
+            throw new BusinessException("科室编码已存在");
+        }
+    }
+/**
+ * 逻辑删除科室
+
+ */
+@Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteDept(Long id){
+    if(getById(id)==null){
+        throw new BusinessException("科室不存在");
+    }
+    long doctors = doctorMapper.selectCountByQuery(
+            QueryWrapper.create().eq("dept_id",id)
+    );
+    if (doctors>0){
+        throw new BusinessException("该科室下还有医生,不能删除");
+    }
+    removeById(id);
+}
+
+/**
+ * 启用/停用科室
+ */
+@Override
+    public void changeEnabled(Long id,Boolean enabled){
+    SysDept dept = getById(id);
+    if (dept==null){
+        throw new BusinessException("科室不存在");
+    }
+    dept.setEnabled(enabled);
+    dept.setUpdateTime(LocalDateTime.now());
+    updateById(dept);
+}
 
 }

@@ -6,11 +6,7 @@ import com.neuedu.hospital.entity.SysDept;
 import com.neuedu.hospital.service.SysDeptService;
 import com.neuedu.hospital.vo.DeptForm;
 import jakarta.validation.Valid;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 /**
  * 科室管理接口
@@ -43,5 +39,32 @@ public class SysDeptController {
         sysDeptService.createDept(form);
         return Result.success();
     }
+
+    /**
+     * 修改科室
+     */
+    @PutMapping("/{id}")
+    public Result<Void> update(@PathVariable Long id,@Valid @RequestBody DeptForm form ){
+        sysDeptService.updateDept(id,form);
+        return Result.success();
+    }
+
+    /**
+     * 逻辑删除科室
+     */
+@DeleteMapping("/{id}")
+    public Result<Void> delete(@PathVariable Long id){
+    sysDeptService.deleteDept(id);
+    return Result.success();
+}
+
+/**
+ * 启用/停用科室
+ */
+@PutMapping("/{id}/enabled")
+    public Result<Void> changeEnabled(@PathVariable Long id,@RequestParam Boolean enabled){
+    sysDeptService.changeEnabled(id,enabled);
+    return Result.success();
+}
 
 }
