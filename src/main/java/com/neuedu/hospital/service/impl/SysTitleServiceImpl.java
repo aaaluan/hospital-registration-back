@@ -9,6 +9,7 @@ import com.neuedu.hospital.mapper.SysDoctorMapper;
 import com.neuedu.hospital.mapper.SysTitleMapper;
 import com.neuedu.hospital.service.SysTitleService;
 import com.neuedu.hospital.vo.TitleForm;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -65,7 +66,13 @@ public class SysTitleServiceImpl extends ServiceImpl<SysTitleMapper, SysTitle> i
         title.setRegFee(form.getRegFee());
         title.setCreateTime(LocalDateTime.now());
         title.setUpdateTime(LocalDateTime.now());
-        save(title);
+        // 并发兜底：两个请求同时通过上面的查重时，后到的那个会被数据库唯一索引 uk_title_name 拦下，
+        // 抛 DuplicateKeyException；这里翻译成业务异常，否则前端看到的是 500
+        try {
+            save(title);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException("职称名称已存在");
+        }
     }
 
     /**
@@ -83,7 +90,12 @@ public class SysTitleServiceImpl extends ServiceImpl<SysTitleMapper, SysTitle> i
         title.setTitleLevel(form.getTitleLevel());
         title.setRegFee(form.getRegFee());
         title.setUpdateTime(LocalDateTime.now());
-        updateById(title);
+        // 改名的并发兜底：另一个请求刚好插入同名职称时，同样由唯一索引拦下
+        try {
+            updateById(title);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException("职称名称已存在");
+        }
     }
 
     /**
