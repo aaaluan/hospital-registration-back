@@ -343,6 +343,58 @@ public class SysRegistrationServiceImpl extends ServiceImpl<SysRegistrationMappe
     }
 
     /**
+     * 查询单条挂号详情。
+     *
+     * <p>返回的 VO 和分页接口是同一个，前端不用写两套渲染逻辑。
+     * 单条详情按主键查 5 次关联表就够了，不需要像分页那样做批量翻译。</p>
+     */
+
+    @Override
+    public RegistrationVO getRegistration(Long registrationId) {
+        // 逻辑删除的挂号单会被 getById 自动过滤（查不到），统一按“不存在”处理
+        SysRegistration registration = getById(registrationId);
+        if (registration == null){
+            throw  new BusinessException("挂号单不存在");
+        }
+        RegistrationVO vo = new RegistrationVO();
+        vo.setId(registration.getId());
+        // 挂号费是下单时的快照，直接读挂号单，不要再去职称表取当前值
+        vo.setRegFee(registration.getRegFee());
+        vo.setStatus(registration.getStatus());
+        vo.setStatusText(statusText(registration.getStatus()));
+        vo.setCreateTime(registration.getCreateTime());
+        //患者
+        SysPatient patient = patientService.getById(registration.getPatientId());
+        if (patient !=null){
+            vo.setPatientName(patient.getName());
+            vo.setIdCard(patient.getIdCard());
+        }
+        //医生
+        SysDoctor doctor = doctorService.getById(registration.getDoctorId());
+        if (doctor !=null){
+            vo.setDoctorName(doctor.getDoctorName());
+        }
+        //科室
+        SysDept dept = deptService.getById(registration.getDeptId());
+        if (dept!=null){
+            vo.setDeptName(dept.getDeptName());
+        }
+        //排班：日期，时段
+        SysSchedule schedule = scheduleService.getById(registration.getScheduleId());
+        if (schedule != null){
+            vo.setWorkDate(schedule.getWorkDate());
+            vo.setPeriod(schedule.getPeriod());
+            vo.setPeriodText(Integer.valueOf(1).equals(schedule.getPeriod())?"上午":"下午");
+        }
+        //号源：号序
+        SysSlot slot = slotService.getById(registration.getSlotId());
+        if (slot!=null){
+            vo.setSeqNo(slot.getSeqNo());
+        }
+        return vo;
+    }
+
+    /**
      * 释放号源并终结挂号单的公共逻辑，取消和超时释放复用同一段。
      *
      * <p>顺序：先放号（条件更新，只有仍处于锁定/已挂状态才释放），

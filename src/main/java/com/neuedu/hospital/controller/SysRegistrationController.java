@@ -72,4 +72,15 @@ public class SysRegistrationController {
         return Result.success(sysRegistrationService.pageRegistration(no, size, status));
     }
 
+    /**
+     * 查询单条挂号详情（确认页、详情页用）。
+     *
+     * @param id 挂号单 id
+     */
+
+    @GetMapping("/{id}")
+    public Result<RegistrationVO> detail(@PathVariable Long id){
+        return Result.success(sysRegistrationService.getRegistration(id));
+    }
+
 }

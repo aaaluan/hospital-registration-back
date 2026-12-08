@@ -50,6 +50,14 @@ public interface SysRegistrationService extends IService<SysRegistration> {
     Page<RegistrationVO> pageRegistration(int pageNo, int pageSize, Integer status);
 
     /**
+     * 查询单条挂号详情。
+     *
+     * @param registrationId 挂号单 id
+     * @return 挂号详情（患者、医生、科室、排班、号序都已翻译好）
+     */
+    RegistrationVO getRegistration(Long registrationId);
+
+    /**
      * 释放所有锁超时的号源，返回释放条数。由定时任务调用。
      *
      * @return 本次释放的号源数量
