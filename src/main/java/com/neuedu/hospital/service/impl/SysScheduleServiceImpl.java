@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -29,14 +30,17 @@ import java.util.stream.Collectors;
 /**
  * 排班与号源业务实现。
  *
- * <p>本类负责三件事：
+ * <p>本类负责五件事：
  * 1）建排班时校验医生、校验“医生+日期+时段”不重复，并批量生成号源；
  * 2）分页查排班，并把外键翻译成医生姓名、科室名、上下午文案；
- * 3）停诊。</p>
+ * 3）查单条排班详情；
+ * 4）修改排班并同步号源；
+ * 5）停诊 / 恢复出诊。</p>
  *
  * <p>设计说明：排班与号源的两张表都在同一个 Service 里操作，
  * 因为“生成号源”属于建排班的一部分，拆成两个独立服务反而容易漏事务。</p>
  */
+
 @Service
 public class SysScheduleServiceImpl extends ServiceImpl<SysScheduleMapper, SysSchedule> implements SysScheduleService {
 
@@ -240,6 +244,168 @@ public class SysScheduleServiceImpl extends ServiceImpl<SysScheduleMapper, SysSc
 
         schedule.setStatus(0);
         // 按主键更新，只会改 status 等非 null 字段
+        updateById(schedule);
+    }
+
+    /**
+     * 查询单条排班详情。
+     *
+     * <p>为什么不直接返回实体：前端要显示医生姓名、科室名和“上午/下午”，
+     * 这些字段不在 sys_schedule 里，需要在这里翻译好。</p>
+     */
+
+    @Override
+    public ScheduleVO getSchedule(Long scheduleId){
+        SysSchedule schedule = getById(scheduleId);
+        if (schedule == null){
+            throw new BusinessException("排班不存在");
+        }
+        ScheduleVO vo = new ScheduleVO();
+        vo.setId(schedule.getId());
+        vo.setDoctorId(schedule.getDoctorId());
+        vo.setWorkDate(schedule.getWorkDate());
+        vo.setPeriod(schedule.getPeriod());
+        //1=上午，2=下午，只在这里翻译一次，前端不再写if/else
+        vo.setPeriodText(Integer.valueOf(1).equals(schedule.getPeriod())?"上午":"下午");
+        vo.setTotal(schedule.getTotal());
+        vo.setRemain(schedule.getRemain());
+        vo.setStatus(schedule.getStatus());
+        //单条详情按主键查两次就够了，不需要像分页那样做批量翻译
+        SysDoctor doctor=doctorService.getById(schedule.getDoctorId());
+        if (doctor!=null){
+            vo.setDoctorName(doctor.getDoctorName());
+            SysDept dept = deptService.getById(doctor.getDeptId());
+            if (dept!=null){
+                vo.setDeptName(dept.getDeptName());
+            }
+        }
+        return vo;
+    }
+
+    /**
+     * 修改排班。
+     *
+     * <p>三步：校验能不能改 → 改排班 → 同步号源；三步在同一事务里，失败整体回滚。</p>
+     */
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateSchedule(Long scheduleId,ScheduleForm form) {
+        SysSchedule schedule = getById(scheduleId);
+        if (schedule == null) {
+            throw new BusinessException("排班不存在");
+        }
+        // 1. 不允许换医生：挂号单里已经快照了 doctor_id、dept_id、reg_fee，
+        //    把排班改到别人名下，历史挂号记录就会自相矛盾（查详情时医生对不上）
+
+        if (!schedule.getDoctorId().equals(form.getDoctorId())) {
+            throw new BusinessException("不能修改排班医生，请停诊后重新排班");
+        }
+
+        // 2. 号被占用时（1=锁定中，2=已挂号）不能改日期/时段/号数：
+        //    改日期会让患者手里的号错位，改号数会让已挂的单失去对应号源
+        long occupied = slotService.count(QueryWrapper.create()
+                .eq("schedule_id", scheduleId)
+                .in("status", 1, 2)
+        );
+        if (occupied > 0) {
+            throw new BusinessException("该排班已有患者挂号，或号源被锁定，不能修改");
+        }
+        //3. 同医生同日期同时段仍然只能有一条，排除自己（否则“只改号数”会被误判重复）
+        long exists = count(QueryWrapper.create()
+                .eq("doctor_id", form.getDoctorId())
+                .eq("work_date", form.getWorkDate())
+                .eq("period", form.getPeriod())
+                .ne("id", scheduleId)
+        );
+        if (exists > 0) {
+            throw new BusinessException("该医生当天该时段已排班");
+        }
+
+        // 4. 覆盖允许修改的字段
+        schedule.setWorkDate(form.getWorkDate());
+        schedule.setPeriod(form.getPeriod());
+        schedule.setTotal(form.getTotal());
+        //前面已经确认没有占用，所以剩余号数直接等于总号数
+        schedule.setRemain(form.getTotal());
+        schedule.setUpdateTime(LocalDateTime.now());
+        // 并发兜底：两个请求同时改成同一个“医生+日期+时段”，由 uk_schedule 拦下后一个
+        try {
+            updateById(schedule);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException("该医生当天该时段已排班");
+        }
+        //5.排班改了，号源跟着同步
+        syncSlots(scheduleId, form.getTotal());
+    }
+    /**
+     * 把某个排班的号源同步成 1~newTotal。
+     *
+     * <p>做法是按号序逐号比对：号序超过 newTotal 的删掉，1~newTotal 里缺的补上。
+     * 不直接用“新旧差值”去加/减，是因为中间可能有空洞（比如手工清理过号源），
+     * 逐号比对才能保证最终号源一定是连续的 1..newTotal。</p>
+     */
+
+    private void syncSlots(Long scheduleId,int newTotal){
+        List<SysSlot> slots = slotService.list(QueryWrapper.create()
+                .eq("schedule_id",scheduleId)
+                .orderBy("seq_no",true)
+        );
+        //已有号序集合，后面用来判断缺哪几个
+        Map<Integer,SysSlot> existsBySeq = slots.stream()
+                .collect(Collectors.toMap(SysSlot::getSeqNo,s->s));
+        //6.1删掉超出新总数的号(调用前已确认没有占用，删的都是status=0)
+        List<Long> deleteIds = slots.stream()
+                .filter(s->s.getSeqNo() >newTotal)
+                .map(SysSlot::getId)
+                .toList();
+        if (!deleteIds.isEmpty()){
+            slotService.removeByIds(deleteIds);
+        }
+
+        // 6.2 补齐 1~newTotal 中缺少的号，状态默认 0=可挂号
+        List<SysSlot> insertList = new ArrayList<>();
+        for (int seq=1;seq<=newTotal;seq++){
+            if (!existsBySeq.containsKey(seq)){
+                SysSlot slot = new SysSlot();
+                slot.setScheduleId(scheduleId);
+                slot.setSeqNo(seq);
+                slot.setStatus(0);
+                insertList.add(slot);
+            }
+        }
+        if (!insertList.isEmpty()){
+            slotService.saveBatch(insertList);
+        }
+    }
+
+    /**
+     * 恢复出诊
+     *
+     */
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void resumeSchedule(Long scheduleId){
+        SysSchedule schedule = getById(scheduleId);
+        if (schedule == null){
+            throw new BusinessException("排班不存在");
+        }
+        // 已经是出诊状态就直接返回：接口做成幂等，前端重复点击不会报错
+        if (Integer.valueOf(1).equals(schedule.getStatus())){
+            return;
+        }
+        // 过去的日期恢复出诊没意义，挂号入口本来也会拦“不能挂过去的号”
+        if (schedule.getWorkDate().isBefore(LocalDate.now())){
+            throw  new BusinessException("不能恢复过去日期的排班");
+        }
+        // 医生停用时不允许恢复，否则等于绕过“停用医生不能挂号”的限制
+        SysDoctor doctor = doctorService.getById(schedule.getDoctorId());
+        if (doctor == null|| !Boolean.TRUE.equals(doctor.getEnabled())){
+            throw new BusinessException("该医生已停用，不能恢复出诊");
+        }
+        schedule.setStatus(1);
+        schedule.setUpdateTime(LocalDateTime.now());
         updateById(schedule);
     }
 

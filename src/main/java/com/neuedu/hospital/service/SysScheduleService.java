@@ -51,4 +51,35 @@ public interface SysScheduleService extends IService<SysSchedule> {
      */
     void stopSchedule(Long scheduleId);
 
+    /**
+     * 查询单条排班详情，用于前端“编辑”时回显。
+     *
+     * @param scheduleId 排班 id
+     * @return 排班详情（含医生姓名、科室名、上下午文案）
+     */
+    ScheduleVO getSchedule(Long scheduleId);
+
+
+    /**
+     * 修改排班：日期、时段、总号数可以改，医生不允许改。
+     *
+     * <p>只有当前没有任何号被占用时才允许修改，改完会同步增删号源。</p>
+     *
+     * @param scheduleId 排班 id
+     * @param form       排班表单
+     */
+
+    void updateSchedule(Long scheduleId,ScheduleForm form);
+
+    /**
+     * 恢复出诊：把已停诊（status=0）的排班改回正常出诊（status=1）。
+     *
+     * @param scheduleId 排班 id
+     */
+
+    void resumeSchedule(Long scheduleId);
+
+
+
+
 }

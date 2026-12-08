@@ -82,5 +82,39 @@ public class SysScheduleController {
         sysScheduleService.stopSchedule(id);
         return Result.success();
     }
+    /**
+     * 排班详情（前端编辑回显用）。
+     *
+     * @param id 排班 id
+     */
+    @GetMapping("/{id}")
+    public Result<ScheduleVO> detail(@PathVariable Long id){
+        return Result.success(sysScheduleService.getSchedule(id));
+    }
+    /**
+     * 修改排班：只能改日期、时段、总号数，且当前不能有任何号被占用。
+     *
+     * @param id   排班 id
+     * @param form 排班表单，@Valid 触发日期不能是过去、时段 1~2、号数 1~100 等校验
+     */
+
+    @PutMapping("/{id}")
+    public  Result<Void> update(@PathVariable Long id,@Valid @RequestBody ScheduleForm form){
+        sysScheduleService.updateSchedule(id,form);
+        return Result.success();
+    }
+
+
+
+    /**
+     * 恢复出诊：把停诊的排班重新开放。
+     *
+     * @param id 排班 id
+     */
+    @PutMapping("/{id}/resume")
+    public Result<Void> resume(@PathVariable Long id){
+        sysScheduleService.resumeSchedule(id);
+        return Result.success();
+    }
 
 }
