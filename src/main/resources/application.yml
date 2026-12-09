@@ -16,6 +16,14 @@ spring:
       minimum-idle: 5
       maximum-pool-size: 20
 
+  # Redis：Sa-Token 会话存储（docker run --name wy-redis -p 6379:6379 redis:7）
+  data:
+    redis:
+      host: ${REDIS_HOST:192.168.26.132}
+      port: ${REDIS_PORT:6379}
+      database: 0
+      timeout: 3000
+
 # 大模型配置（占位）
 # API Key 只从环境变量读取，禁止写死在配置文件里
 model:
@@ -29,3 +37,11 @@ app:
 logging:
   level:
     com.neuedu.hospital.mapper: ${SQL_LOG_LEVEL:info}
+
+# Sa-Token 配置
+sa-token:
+  token-name: satoken       # 前端请求头里携带的 key（不是 Authorization）
+  timeout: 7200             # token 有效期，单位秒，2 小时
+  is-read-cookie: false     # 前后端分离，不走 cookie
+  is-read-header: true      # 只从请求头读取
+  token-style: uuid         # token 格式

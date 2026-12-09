@@ -1,5 +1,6 @@
 package com.neuedu.hospital.common.exception;
 
+import cn.dev33.satoken.exception.NotLoginException;
 import com.neuedu.hospital.common.Result;
 import com.neuedu.hospital.common.ResultCode;
 import org.slf4j.Logger;
@@ -33,6 +34,15 @@ public class GlobalExceptionHandler {
     public Result<Void> handleBusinessException(BusinessException e) {
         log.warn("业务异常: {}", e.getMessage());
         return Result.error(e.getCode(), e.getMessage());
+    }
+    /**
+     * Sa-Token 未登录/登录过期：统一返回 401，前端据此跳登录页。
+     */
+    @ExceptionHandler(NotLoginException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public Result<Void> handleNOtLogin(NotLoginException e){
+        log.warn("未登录访问: {}", e.getMessage());
+        return Result.error(ResultCode.UNAUTHORIZED);
     }
 
     /**

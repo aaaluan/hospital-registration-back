@@ -24,7 +24,7 @@ public record Result<T>(int code, String message, T data, long timestamp) implem
         return of(resultCode, null);
     }
 
-    public static <T> Result<T> error(ResultCode resultCode, String message) {
+    public static  <T>Result<T> error(ResultCode resultCode, String message) {
         return of(resultCode.getCode(), message, null);
     }
 
