@@ -9,6 +9,8 @@ import com.neuedu.hospital.mapper.SysDoctorMapper;
 import com.neuedu.hospital.mapper.SysTitleMapper;
 import com.neuedu.hospital.service.SysTitleService;
 import com.neuedu.hospital.vo.TitleForm;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +38,7 @@ public class SysTitleServiceImpl extends ServiceImpl<SysTitleMapper, SysTitle> i
      * @return 职称列表
      */
     @Override
+    @Cacheable(value = "title", key = "'list:' + (#titleName == null ? '' : #titleName)")
     public List<SysTitle> listTitle(String titleName) {
         return list(buildWrapper(titleName));
     }
@@ -57,6 +60,7 @@ public class SysTitleServiceImpl extends ServiceImpl<SysTitleMapper, SysTitle> i
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @CacheEvict(value = "title", allEntries = true)
     public void createTitle(TitleForm form ){
         ensureNameUnique(form.getTitleName(),null);
 
@@ -80,6 +84,7 @@ public class SysTitleServiceImpl extends ServiceImpl<SysTitleMapper, SysTitle> i
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @CacheEvict(value = "title", allEntries = true)
     public void updateTitle(Long id,TitleForm form ){
         SysTitle title = getById(id);
         if (title == null){
@@ -103,6 +108,7 @@ public class SysTitleServiceImpl extends ServiceImpl<SysTitleMapper, SysTitle> i
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @CacheEvict(value = "title", allEntries = true)
     public void  deleteTitle(Long id){
         if (getById(id)==null){
             throw new BusinessException("职称不存在");

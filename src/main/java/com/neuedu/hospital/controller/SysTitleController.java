@@ -1,5 +1,6 @@
 package com.neuedu.hospital.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
 import com.mybatisflex.core.paginate.Page;
 import com.neuedu.hospital.common.Result;
 import com.neuedu.hospital.entity.SysTitle;
@@ -44,6 +45,7 @@ public class SysTitleController {
     /**
      * 新增职称
      */
+    @SaCheckRole("ADMIN")
     @PostMapping
     public Result<Void> add(@Valid @RequestBody TitleForm form){
         sysTitleService.createTitle(form);
@@ -53,6 +55,7 @@ public class SysTitleController {
     /**
      * 修改职称
      */
+    @SaCheckRole("ADMIN")
     @PutMapping("/{id}")
     public Result<Void> update(@PathVariable Long id,@Valid @RequestBody TitleForm form){
         sysTitleService.updateTitle(id,form);
@@ -61,6 +64,7 @@ public class SysTitleController {
     /**
      * 逻辑删除职称
      */
+    @SaCheckRole("ADMIN")
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id){
         sysTitleService.deleteTitle(id);

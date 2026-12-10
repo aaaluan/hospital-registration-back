@@ -9,12 +9,15 @@ import com.neuedu.hospital.mapper.SysDeptMapper;
 import com.neuedu.hospital.mapper.SysDoctorMapper;
 import com.neuedu.hospital.service.SysDeptService;
 import com.neuedu.hospital.vo.DeptForm;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 科室业务实现。
@@ -58,6 +61,7 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDept> impl
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @CacheEvict(value = "dept", key = "'list'")
     public void createDept(DeptForm form) {
         // 唯一性校验：同一科室编码只允许存在一条未删除记录
         long exists = count(QueryWrapper.create().eq("dept_code", form.getDeptCode()));
@@ -92,6 +96,7 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDept> impl
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
+    @CacheEvict(value = "dept", key = "'list'")
     public void updateDept(Long id,DeptForm form ){
         SysDept dept =getById(id);
         if(dept == null){
@@ -126,6 +131,7 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDept> impl
  */
 @Override
     @Transactional(rollbackFor = Exception.class)
+@CacheEvict(value = "dept", key = "'list'")
     public void deleteDept(Long id){
     if(getById(id)==null){
         throw new BusinessException("科室不存在");
@@ -143,6 +149,7 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDept> impl
  * 启用/停用科室
  */
 @Override
+@CacheEvict(value = "dept", key = "'list'")
     public void changeEnabled(Long id,Boolean enabled){
     SysDept dept = getById(id);
     if (dept==null){
@@ -152,5 +159,23 @@ public class SysDeptServiceImpl extends ServiceImpl<SysDeptMapper, SysDept> impl
     dept.setUpdateTime(LocalDateTime.now());
     updateById(dept);
 }
+
+    /**
+     * 科室下拉列表。
+     *
+     * <p>@Cacheable：第一次调用会执行方法体并查库，然后把返回值写进 Redis；
+     * 之后 30 分钟内再调用，方法体根本不会执行，直接从 Redis 返回。</p>
+     *
+     * <p>key 固定写 'list'，最终 Redis 里的键是 dept::list。</p>
+     */
+    @Override
+    @Cacheable(value = "dept", key = "'list'")
+    public List<SysDept> listDept(){
+        //下拉框只显示启用中的科室，停用的不参与挂号
+        return list(QueryWrapper.create()
+                .eq("enabled",true)
+                .orderBy("sort_no",true)
+        );
+    }
 
 }

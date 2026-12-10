@@ -24,12 +24,26 @@ spring:
       database: 0
       timeout: 3000
 
-# 大模型配置（占位）
-# API Key 只从环境变量读取，禁止写死在配置文件里
-model:
-  api-key: ${DASHSCOPE_API_KEY:}
-  base-url: https://ws-85phbiiid3sewng9.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
-  name: Qwen3.8-Flash
+# LangChain4j：大模型 + 向量模型
+# api-key 只从环境变量读，禁止写死在文件里
+langchain4j:
+  open-ai:
+    chat-model:
+      base-url: ${DASHSCOPE_BASE_URL:https://ws-85phbiiid3sewng9.cn-beijing.maas.aliyuncs.com/compatible-mode/v1}
+      api-key: ${DASHSCOPE_API_KEY}
+      model-name: ${CHAT_MODEL_NAME:qwen3.8-flash}
+      timeout: 300s
+      log-requests: false
+      log-responses: false
+    embedding-model:
+      base-url: ${DASHSCOPE_BASE_URL:https://ws-85phbiiid3sewng9.cn-beijing.maas.aliyuncs.com/compatible-mode/v1}
+      api-key: ${DASHSCOPE_API_KEY}
+      model-name: ${EMBEDDING_MODEL_NAME:text-embedding-v3}
+      # 向量维度：pgvector 建表要用，必须和模型输出一致，text-embedding-v3 默认 1024
+      dimensions: 1024
+      # 百炼一次最多 10 条，超过会报 400
+      max-segments-per-batch: 10
+      timeout: 300s
 
 app:
   version: 0.0.1-SNAPSHOT

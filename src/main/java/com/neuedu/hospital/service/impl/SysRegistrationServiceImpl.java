@@ -4,6 +4,7 @@ import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.mybatisflex.core.row.Db;
 import com.mybatisflex.spring.service.impl.ServiceImpl;
+import com.neuedu.hospital.common.ResultCode;
 import com.neuedu.hospital.common.exception.BusinessException;
 import com.neuedu.hospital.entity.SysDept;
 import com.neuedu.hospital.entity.SysDoctor;
@@ -20,6 +21,7 @@ import com.neuedu.hospital.service.SysRegistrationService;
 import com.neuedu.hospital.service.SysScheduleService;
 import com.neuedu.hospital.service.SysSlotService;
 import com.neuedu.hospital.service.SysTitleService;
+import com.neuedu.hospital.service.SysUserService;
 import com.neuedu.hospital.vo.LockVO;
 import com.neuedu.hospital.vo.RegistrationForm;
 import com.neuedu.hospital.vo.RegistrationVO;
@@ -72,19 +74,23 @@ public class SysRegistrationServiceImpl extends ServiceImpl<SysRegistrationMappe
     private final SysDeptService deptService;
     private final SysTitleService titleService;
     private final SysPatientService patientService;
+    /** 读当前登录人的角色/医生 id/患者 id，用于数据隔离 */
+    private final SysUserService userService;
 
     public SysRegistrationServiceImpl(SysScheduleService scheduleService,
                                       SysSlotService slotService,
                                       SysDoctorService doctorService,
                                       SysDeptService deptService,
                                       SysTitleService titleService,
-                                      SysPatientService patientService) {
+                                      SysPatientService patientService,
+                                      SysUserService userService) {
         this.scheduleService = scheduleService;
         this.slotService = slotService;
         this.doctorService = doctorService;
         this.deptService = deptService;
         this.titleService = titleService;
         this.patientService = patientService;
+        this.userService = userService;
     }
 
     /**
@@ -146,6 +152,18 @@ public class SysRegistrationServiceImpl extends ServiceImpl<SysRegistrationMappe
         // 7. 患者：按身份证查，没有就建档
         SysPatient patient = patientService.findOrCreate(form.getPatientName(), form.getIdCard(), form.getPhone());
 
+        // 7.1 患者账号的数据归属：
+        //     首次挂号时把“本次建档的患者”绑定到账号上，之后只允许给自己挂号。
+        //     绑定和挂号在同一个事务里，失败会一起回滚。
+        if ("PATIENT".equals(userService.getCurrentRole())) {
+            Long boundPatientId = userService.getCurrentPatientId();
+            if (boundPatientId == null) {
+                userService.bindCurrentPatient(patient.getId());
+            } else if (!boundPatientId.equals(patient.getId())) {
+                throw new BusinessException("患者账号只能给自己挂号");
+            }
+        }
+
         // 8. 挂号费取“医生 -> 职称 -> regFee”，并在下单时快照进挂号单
         SysTitle title = titleService.getById(doctor.getTitleId());
 
@@ -182,6 +200,8 @@ public class SysRegistrationServiceImpl extends ServiceImpl<SysRegistrationMappe
         if (registration == null) {
             throw new BusinessException("挂号单不存在");
         }
+        // 医生/患者只能操作自己名下的单子
+        checkDataScope(registration);
         if (!Integer.valueOf(REG_LOCKED).equals(registration.getStatus())) {
             throw new BusinessException("该挂号单不是待确认状态");
         }
@@ -221,6 +241,8 @@ public class SysRegistrationServiceImpl extends ServiceImpl<SysRegistrationMappe
         if (registration == null) {
             throw new BusinessException("挂号单不存在");
         }
+        // 医生/患者只能取消自己名下的单子
+        checkDataScope(registration);
         if (Integer.valueOf(REG_CANCELLED).equals(registration.getStatus())) {
             throw new BusinessException("该挂号单已取消，请勿重复操作");
         }
@@ -276,9 +298,28 @@ public class SysRegistrationServiceImpl extends ServiceImpl<SysRegistrationMappe
      */
     @Override
     public Page<RegistrationVO> pageRegistration(int pageNo, int pageSize, Integer status) {
-        Page<SysRegistration> page = page(Page.of(pageNo, pageSize), QueryWrapper.create()
+        // 数据隔离：
+        // 医生只能看自己名下的挂号单；患者只能看自己的挂号单；管理员看全部。
+        QueryWrapper wrapper = QueryWrapper.create()
                 .eq("status", status, status != null)
-                .orderBy("id", false));
+                .orderBy("id", false);
+        String role = userService.getCurrentRole();
+        if ("DOCTOR".equals(role)) {
+            Long doctorId = userService.getCurrentDoctorId();
+            if (doctorId == null) {
+                return emptyRegistrationPage(pageNo, pageSize);
+            }
+            wrapper.eq("doctor_id", doctorId);
+        } else if ("PATIENT".equals(role)) {
+            Long patientId = userService.getCurrentPatientId();
+            if (patientId == null) {
+                // 还没挂过号、没绑定患者档案，自然没有挂号记录
+                return emptyRegistrationPage(pageNo, pageSize);
+            }
+            wrapper.eq("patient_id", patientId);
+        }
+
+        Page<SysRegistration> page = page(Page.of(pageNo, pageSize), wrapper);
 
         List<SysRegistration> rows = page.getRecords();
         if (rows.isEmpty()) {
@@ -356,6 +397,8 @@ public class SysRegistrationServiceImpl extends ServiceImpl<SysRegistrationMappe
         if (registration == null){
             throw  new BusinessException("挂号单不存在");
         }
+        // 医生/患者只能查看自己名下的单子
+        checkDataScope(registration);
         RegistrationVO vo = new RegistrationVO();
         vo.setId(registration.getId());
         // 挂号费是下单时的快照，直接读挂号单，不要再去职称表取当前值
@@ -411,6 +454,32 @@ public class SysRegistrationServiceImpl extends ServiceImpl<SysRegistrationMappe
         Db.updateBySql(
                 "update sys_registration set status = ?, update_time = now() where id = ? and status in (?, ?)",
                 newStatus, registration.getId(), REG_LOCKED, REG_CONFIRMED);
+    }
+
+    /**
+     * 数据隔离校验：管理员不限制；医生只能访问自己 doctor_id 的单子；
+     * 患者只能访问自己 patient_id 的单子。越权统一返回 code=403。
+     */
+    private void checkDataScope(SysRegistration registration) {
+        String role = userService.getCurrentRole();
+        if ("DOCTOR".equals(role)) {
+            Long doctorId = userService.getCurrentDoctorId();
+            if (doctorId == null || !doctorId.equals(registration.getDoctorId())) {
+                throw new BusinessException(ResultCode.FORBIDDEN);
+            }
+        } else if ("PATIENT".equals(role)) {
+            Long patientId = userService.getCurrentPatientId();
+            if (patientId == null || !patientId.equals(registration.getPatientId())) {
+                throw new BusinessException(ResultCode.FORBIDDEN);
+            }
+        }
+    }
+
+    /** 当前账号没有可见数据时返回空页，保持和正常分页相同的结构 */
+    private Page<RegistrationVO> emptyRegistrationPage(int pageNo, int pageSize) {
+        Page<RegistrationVO> empty = Page.of(pageNo, pageSize, 0);
+        empty.setRecords(List.of());
+        return empty;
     }
 
     /** 状态值转中文，集中在一处，避免前端各自翻译导致文案不一致 */

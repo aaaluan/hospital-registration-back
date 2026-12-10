@@ -5,6 +5,8 @@ import com.mybatisflex.core.service.IService;
 import com.neuedu.hospital.entity.SysDept;
 import com.neuedu.hospital.vo.DeptForm;
 
+import java.util.List;
+
 /**
  * 科室业务接口
  */
@@ -36,6 +38,12 @@ public interface SysDeptService extends IService<SysDept> {
      * 启用停用科室
      */
 void changeEnabled(Long id,Boolean enabled);
+    /**
+     * 科室下拉列表（只返回启用中的科室，前端下拉框用）。
+     *
+     * <p>这是典型的"读多写少"数据，适合加缓存。</p>
+     */
+    List<SysDept> listDept();
 
 
 }

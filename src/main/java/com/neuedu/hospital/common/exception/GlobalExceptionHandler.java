@@ -1,6 +1,7 @@
 package com.neuedu.hospital.common.exception;
 
 import cn.dev33.satoken.exception.NotLoginException;
+import cn.dev33.satoken.exception.NotRoleException;
 import com.neuedu.hospital.common.Result;
 import com.neuedu.hospital.common.ResultCode;
 import org.slf4j.Logger;
@@ -97,6 +98,18 @@ public class GlobalExceptionHandler {
     public Result<Void> handleException(Exception e) {
         log.error("系统异常", e);
         return Result.error(ResultCode.SYSTEM_ERROR);
+    }
+
+    /**
+     * 已登录但角色不对：返回 403，前端提示"没有操作权限"。
+     * 例如医生账号调删除科室接口。
+     */
+
+    @ExceptionHandler(NotRoleException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public Result<Void> handleNotRole(NotRoleException e){
+        log.warn("权限不足: {}", e.getMessage());
+        return Result.error(ResultCode.FORBIDDEN);
     }
 
 }

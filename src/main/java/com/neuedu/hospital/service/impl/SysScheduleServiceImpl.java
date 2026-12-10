@@ -13,6 +13,7 @@ import com.neuedu.hospital.service.SysDeptService;
 import com.neuedu.hospital.service.SysDoctorService;
 import com.neuedu.hospital.service.SysScheduleService;
 import com.neuedu.hospital.service.SysSlotService;
+import com.neuedu.hospital.service.SysUserService;
 import com.neuedu.hospital.vo.ScheduleForm;
 import com.neuedu.hospital.vo.ScheduleVO;
 import com.neuedu.hospital.vo.SlotVO;
@@ -47,6 +48,8 @@ public class SysScheduleServiceImpl extends ServiceImpl<SysScheduleMapper, SysSc
     private final SysDoctorService doctorService;
     private final SysDeptService deptService;
     private final SysSlotService slotService;
+    /** 读当前登录人的角色/医生 id，用于“医生只能看自己排班”的数据隔离 */
+    private final SysUserService userService;
 
     /**
      * 构造器注入：三个依赖都是 Spring 管理的 Bean。
@@ -54,10 +57,12 @@ public class SysScheduleServiceImpl extends ServiceImpl<SysScheduleMapper, SysSc
      */
     public SysScheduleServiceImpl(SysDoctorService doctorService,
                                   SysDeptService deptService,
-                                  SysSlotService slotService) {
+                                  SysSlotService slotService,
+                                  SysUserService userService) {
         this.doctorService = doctorService;
         this.deptService = deptService;
         this.slotService = slotService;
+        this.userService = userService;
     }
 
     /**
@@ -136,6 +141,19 @@ public class SysScheduleServiceImpl extends ServiceImpl<SysScheduleMapper, SysSc
      */
     @Override
     public Page<ScheduleVO> pageSchedule(int pageNo, int pageSize, Long doctorId, LocalDate date) {
+        // 数据隔离：医生角色只能看自己的排班。
+        // 这里强制覆盖前端传的 doctorId（而不是追加条件），防止医生传别人的 id 越权查询。
+        if ("DOCTOR".equals(userService.getCurrentRole())) {
+            Long ownDoctorId = userService.getCurrentDoctorId();
+            if (ownDoctorId == null) {
+                // 账号没绑定医生：返回空页，而不是放行看到全院排班
+                Page<ScheduleVO> empty = Page.of(pageNo, pageSize, 0);
+                empty.setRecords(List.of());
+                return empty;
+            }
+            doctorId = ownDoctorId;
+        }
+
         // 条件构造：第三个参数是“是否拼接该条件”，传 false 时这段 where 会被整体省略，
         // 这样就不用在 Java 里写一堆 if 来拼 SQL。
         QueryWrapper wrapper = QueryWrapper.create()

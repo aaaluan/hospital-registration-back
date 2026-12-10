@@ -1,5 +1,6 @@
 package com.neuedu.hospital.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
 import com.mybatisflex.core.paginate.Page;
 import com.neuedu.hospital.common.Result;
 import com.neuedu.hospital.service.SysScheduleService;
@@ -36,6 +37,7 @@ public class SysScheduleController {
      * @param form 排班表单，@Valid 会触发 ScheduleForm 上的校验注解
      * @return 成功时 data 为 null
      */
+    @SaCheckRole("ADMIN")
     @PostMapping
     public Result<Void> add(@Valid @RequestBody ScheduleForm form) {
         sysScheduleService.createSchedule(form);
@@ -77,6 +79,7 @@ public class SysScheduleController {
      * @param id 路径中的排班 id
      * @return 成功时 data 为 null
      */
+    @SaCheckRole("ADMIN")
     @PutMapping("/{id}/stop")
     public Result<Void> stop(@PathVariable Long id) {
         sysScheduleService.stopSchedule(id);
@@ -98,6 +101,7 @@ public class SysScheduleController {
      * @param form 排班表单，@Valid 触发日期不能是过去、时段 1~2、号数 1~100 等校验
      */
 
+    @SaCheckRole("ADMIN")
     @PutMapping("/{id}")
     public  Result<Void> update(@PathVariable Long id,@Valid @RequestBody ScheduleForm form){
         sysScheduleService.updateSchedule(id,form);
@@ -111,6 +115,7 @@ public class SysScheduleController {
      *
      * @param id 排班 id
      */
+    @SaCheckRole("ADMIN")
     @PutMapping("/{id}/resume")
     public Result<Void> resume(@PathVariable Long id){
         sysScheduleService.resumeSchedule(id);

@@ -1,5 +1,6 @@
 package com.neuedu.hospital.controller;
 
+import cn.dev33.satoken.annotation.SaCheckRole;
 import com.mybatisflex.core.paginate.Page;
 import com.neuedu.hospital.common.Result;
 import com.neuedu.hospital.service.SysDoctorService;
@@ -50,6 +51,7 @@ public class SysDoctorController {
      * @param form 医生表单，@Valid 触发 DoctorForm 上的非空、长度等校验
      * @return 成功时 data 为 null
      */
+    @SaCheckRole("ADMIN")
     @PostMapping
     public Result<Void> add(@Valid @RequestBody DoctorForm form) {
         sysDoctorService.createDoctor(form);
@@ -58,6 +60,7 @@ public class SysDoctorController {
     /**
      * 修改医生
      */
+    @SaCheckRole("ADMIN")
     @PutMapping("/{id}")
     public Result<Void> update(@PathVariable Long id,@Valid @RequestBody DoctorForm form){
         sysDoctorService.updateDoctor(id,form);
@@ -67,6 +70,7 @@ public class SysDoctorController {
     /**
      * 逻辑删除医生
      */
+    @SaCheckRole("ADMIN")
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id){
         sysDoctorService.deleteDoctor(id);
@@ -77,6 +81,7 @@ public class SysDoctorController {
      * 启用/停用医生
      */
 
+    @SaCheckRole("ADMIN")
     @PutMapping("/{id}/enabled")
     public Result<Void> changeEnabled(@PathVariable Long id,@RequestParam Boolean enabled){
         sysDoctorService.changeEnabled(id,enabled);

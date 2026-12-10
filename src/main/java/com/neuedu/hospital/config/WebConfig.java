@@ -17,7 +17,8 @@ public class WebConfig implements WebMvcConfigurer {
         // 没登录会抛 NotLoginException，由全局异常处理器统一转成 code=401
         registry.addInterceptor(new SaInterceptor(handler -> StpUtil.checkLogin()))
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/auth/login");
+                // 登录与健康检查不需要 token
+                .excludePathPatterns("/api/auth/login", "/api/health");
     }
 
 }
